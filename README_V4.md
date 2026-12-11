@@ -37,8 +37,9 @@ The public source includes `src/translation.py`, `src/verify_translation.py`
 and the LibreTranslate service in `compose.override.yaml`. For an older
 installation, stage the source in a separate directory and compare it with
 the installed collector before applying updates. Take an online SQLite backup
-of `data/events.db` and preserve the existing `.env`, `secrets/`, group session
-and `config/sources.json`. The operator handles this migration.
+of `data/events.db` and preserve the existing `.env`, `secrets/`, `data/`,
+Docker volumes, `config/sources.json` and local Compose customizations. Apply
+updates to the original Compose project so it continues using the same volumes.
 
 With the updated source and Compose files in the deployment directory and
 the existing RSSHub service running, start the translation service and apply

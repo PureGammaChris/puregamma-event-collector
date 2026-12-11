@@ -105,7 +105,7 @@ instabox auto-suspend instabox-pg-test 0
 
 旧 RSSHub `/telegram/channel/WatcherGuruChat` 因无公开消息预览返回 503。现已禁用该无效路由，改为 MTProto 只读侧车 `group-reader`，**没有 Telegram 用户会话授权时，群采集不算修复完成**。已有 `@AggrNewswire`、`@WatcherGuru` 和 Fed/SEC RSS 不受影响。
 
-当前源码已经包含 `group/Dockerfile` 和 Compose 的 `mtproto` profile。新安装完成上方 VM 部署后即可授权。已有旧版部署请先用 SQLite 在线备份保护 `data/events.db`，并保存现用的 `.env`、`secrets/`、`data/group/` 和来源配置。在单独目录解压或检出新源码，比对 Compose、来源配置和项目代码后，再将选定更新应用到原部署目录。VM 内的授权脚本处理 Telegram 登录，旧版文件和数据库的迁移由部署者完成。
+当前源码已经包含 `group/Dockerfile` 和 Compose 的 `mtproto` profile。新安装完成上方 VM 部署后即可授权。已有旧版部署请先用 SQLite 在线备份保护 `data/events.db`，并保留现用的 `.env`、`secrets/`、`data/`、Docker 卷、来源配置和本地 Compose 定制。在单独目录解压或检出新源码，比对 Compose、来源配置和项目代码后，再将选定更新应用到原部署目录。VM 内的授权脚本处理 Telegram 登录，旧版文件和数据库的迁移由部署者完成。
 
 授权讨论群读取：**你必须先在 Telegram 用自己的帐号加入 `@WatcherGuruChat`**。再在 <https://my.telegram.org> 获得 Telegram `API_ID` 和 `API_HASH`。这两个值不是 Telegram Bot Token，不要发给聊天，也不要上传到 GitHub。
 
