@@ -30,31 +30,32 @@ reader authorization. It is compatible with the original V1 and V3 deployments.
 - Model storage is a persistent Docker named volume `libretranslate_models`.
   Ensure available disk space for Docker image and translation models.
 
-## One-command in-place upgrade (run on user's Mac)
+## Enable translation from a source checkout
 
-Unzip the **V4 archive** to Downloads and run:
+Log in to the VM and work from the existing collector deployment directory.
+The public source includes `src/translation.py`, `src/verify_translation.py`
+and the LibreTranslate service in `compose.override.yaml`. For an older
+installation, stage the source in a separate directory and compare it with
+the installed collector before applying updates. Take an online SQLite backup
+of `data/events.db` and preserve the existing `.env`, `secrets/`, group session
+and `config/sources.json`. The operator handles this migration.
+
+With the updated source and Compose files in the deployment directory and
+the existing RSSHub service running, start the translation service and apply
+the collector configuration:
 
 ```sh
-cd ~/Downloads/puregamma-event-collector-v4
-sh scripts/upgrade_translation_over_ssh.sh
+docker compose config -q
+docker compose up -d --no-deps libretranslate collector
+docker compose ps libretranslate collector
+docker compose logs --tail=30 collector
 ```
 
-Supply `ibssh_...@ssh.instabox.sh` interactively (not stored in project).
-The script verifies hostname `instabox-pg-test`, snapshots the SQLite DB online
-(`data/zh-preupgrade-backup-<timestamp>.sqlite`), copies only the four source/Compose
-translation-related files, and recreates collector while adding LibreTranslate.
-It does **not** overwrite secrets, `.env`, `config/sources.json`, existing group
-reader files, or clear old history.
-
-It sends one clearly labeled Chinese **translation TEST** message via existing
-Bot to confirm the translate → format → Telegram path. This is not counted as
-real RSS news. New incoming English RSS events are translated when queued.
-
-## Verify later
+Once LibreTranslate is healthy, the following optional check translates a sample
+and sends one labeled test message to the configured Telegram chat:
 
 ```sh
-ssh -p 2222 USER@ssh.instabox.sh \
-  'cd "$HOME/puregamma-event-collector" && docker compose ps && docker compose logs --tail=30 collector'
+docker compose exec collector python /app/verify_translation.py
 ```
 
 If the model is still downloading, events are retained in the SQLite outbox
