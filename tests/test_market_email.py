@@ -1,9 +1,11 @@
 import json
+import os
 import smtplib
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,6 +43,32 @@ class EmailFixture(unittest.TestCase):
     def snapshot(self, now=ZH_DUE + 60):
         self.service.collector.run_due(now)
         return self.service.build_snapshot(now)
+
+
+class EmailStartupTests(unittest.TestCase):
+    def test_enabled_without_password_mount_logs_migration_and_continues(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token = Path(directory) / "token"
+            token.write_text("test:fixture")
+            env = {
+                "EMAIL_ENABLED": "true", "SMTP_HOST": "mail.example.invalid", "SMTP_USER": "test",
+                "SMTP_PASSWORD_FILE": str(Path(directory) / "missing"),
+                "TELEGRAM_TOKEN_FILE": str(token), "TELEGRAM_CHAT_ID": "123", "REPORT_DB_PATH": ":memory:",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.object(sys, "argv", ["market_report.py"]),
+                patch.object(m.logging, "basicConfig"),
+                patch.object(m.MarketService, "run", autospec=True) as run,
+                self.assertLogs(m.LOG, "WARNING") as logs,
+            ):
+                m.main()
+            run.assert_called_once()
+            service = run.call_args.args[0]
+            self.addCleanup(service.con.close)
+            self.assertIsNone(service.email_send)
+            self.assertIn("compose.email.yaml", " ".join(logs.output))
+            self.assertIn("COMPOSE_FILE", " ".join(logs.output))
 
 
 class RenderTests(EmailFixture):
