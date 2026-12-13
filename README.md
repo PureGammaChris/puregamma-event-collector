@@ -5,9 +5,11 @@
 
 > 架构、流程图与时序图见 [market/FLOW.md](market/FLOW.md)（Mermaid 源在 `market/diagrams/`，PNG 在 `market/diagrams-png/`）；行情简报设计见 [market/DESIGN.md](market/DESIGN.md)。
 
-## 0.1.0-rc.1 安装包
+## 0.1.0-rc.2 安装包
 
-Linux VM 可以使用 `puregamma-event-collector-0.1.0-rc.1.tar.gz` 或 `puregamma-event-collector-0.1.0-rc.1.zip`。两个包都提供 Docker Compose 的安装入口 `sh scripts/deploy.sh`。候选版本支持按需挂载邮件文件，并修正了自定义 SQLite 快照路径的投递验收。首次安装、校验和旧版迁移见[安装与升级指南](INSTALL.md)。
+Linux VM 可以使用 `puregamma-event-collector-0.1.0-rc.2.tar.gz` 或 `puregamma-event-collector-0.1.0-rc.2.zip`。两个包都提供 Docker Compose 的安装入口 `sh scripts/deploy.sh`。如果本机采集器的 `/status` 连续 6 次探测失败，RC2 会打印最近的容器日志并返回非零退出码。稍后可运行 `sh scripts/check.sh` 复查。
+
+RC2 保留按需挂载邮件文件和自定义 SQLite 快照路径的投递验收。首次安装、校验和旧版迁移见[安装与升级指南](INSTALL.md)。
 
 ## 默认信息源（6 个可用 RSS + 1 个待授权群组）
 
@@ -26,7 +28,7 @@ Linux VM 可以使用 `puregamma-event-collector-0.1.0-rc.1.tar.gz` 或 `puregam
 1. 在本地用自己的 SSH 客户端登录目标 VM，首次连接时核对主机指纹。以下命令在 **VM 终端**运行。首次安装可以直接克隆公开仓库：
 
    ```sh
-   git clone --branch release/v0.1.0-rc.1 https://github.com/PureGammaChris/puregamma-event-collector.git
+   git clone --branch release/v0.1.0-rc.2 https://github.com/PureGammaChris/puregamma-event-collector.git
    cd puregamma-event-collector
    ```
 

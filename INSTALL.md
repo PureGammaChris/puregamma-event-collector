@@ -1,6 +1,6 @@
 # 安装和升级事件采集器
 
-`puregamma-event-collector-0.1.0-rc.1.tar.gz` 和同名 ZIP 包含相同版本的应用、Compose 配置、安装脚本和离线测试。目标平台为 Linux VM，需要 Docker Engine、Docker Compose v2、Python 3 和 curl。首次启动时 Docker 需要拉取镜像，LibreTranslate 需要下载模型，RSS 源和 Telegram Bot API 也需要网络。镜像、模型、用户凭据和运行数据均由部署环境提供。
+`puregamma-event-collector-0.1.0-rc.2.tar.gz` 和同名 ZIP 包含相同版本的应用、Compose 配置、安装脚本和离线测试。目标平台为 Linux VM，需要 Docker Engine、Docker Compose v2、Python 3 和 curl。首次启动时 Docker 需要拉取镜像，LibreTranslate 需要下载模型，RSS 源和 Telegram Bot API 也需要网络。镜像、模型、用户凭据和运行数据均由部署环境提供。
 
 ## 校验并解包
 
@@ -8,11 +8,11 @@
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf puregamma-event-collector-0.1.0-rc.1.tar.gz
-cd puregamma-event-collector-0.1.0-rc.1
+tar -xzf puregamma-event-collector-0.1.0-rc.2.tar.gz
+cd puregamma-event-collector-0.1.0-rc.2
 ```
 
-若下载 ZIP，将解压命令换为 `unzip puregamma-event-collector-0.1.0-rc.1.zip`。
+若下载 ZIP，将解压命令换为 `unzip puregamma-event-collector-0.1.0-rc.2.zip`。
 
 ## 首次安装
 
@@ -30,6 +30,8 @@ docker compose config -q
 sh scripts/deploy.sh
 sh scripts/check.sh
 ```
+
+请确认 `sh scripts/check.sh` 能读取本机采集器的 `/status`，并检查容器状态。已发布的 `0.1.0-rc.1` 安装包中，部署脚本在连续 6 次探测失败后仍可能返回成功。更新后的脚本会打印容器日志并以非零状态退出。若服务仍在启动，稍后重新运行检查即可，无需重复部署。
 
 如需检查实际投递，`python3 scripts/test_telegram.py` 会向配置的聊天发送一条测试消息。等采集到新事件后，`python3 scripts/check_real_news.py` 会从本机数据库读取真实新闻的投递记录。邮件和群组授权分别见 [邮件推送](market/README.md) 和 [群组授权](README.md#v3-更新watcherguruchat-有授权的群聊采集器)。
 
