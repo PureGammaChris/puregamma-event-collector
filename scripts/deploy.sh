@@ -27,9 +27,18 @@ docker compose up -d
 printf '\nContainer status:\n'
 docker compose ps
 printf '\nLocal health endpoint (may take a minute to become ready):\n'
+ready=false
 for count in 1 2 3 4 5 6; do
-  if curl -fsS --max-time 3 http://127.0.0.1:8765/status; then printf '\n'; break; fi
-  sleep 5
+  if curl -fsS --max-time 3 http://127.0.0.1:8765/status; then
+    ready=true
+    printf '\n'
+    break
+  fi
+  if [ "$count" -lt 6 ]; then sleep 5; fi
 done
 printf '\nRecent logs (secrets redacted by application):\n'
 docker compose logs --tail=20 collector
+if [ "$ready" = false ]; then
+  echo 'ERROR: Collector /status did not respond successfully after 6 attempts. Run sh scripts/check.sh to recheck.' >&2
+  exit 1
+fi
