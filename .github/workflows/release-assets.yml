@@ -1,0 +1,32 @@
+name: Verify and attach v0.1.0-rc.1 packages
+on:
+  push:
+    branches: ['dist/collector-v0.1.0-rc.1']
+permissions:
+  contents: write
+jobs:
+  attach:
+    if: github.repository == 'PureGammaChris/puregamma-event-collector'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: c0cbc9b1007b6576061aaec7e289e14f39794e67
+          persist-credentials: false
+      - name: Rebuild and verify the release archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "c0cbc9b1007b6576061aaec7e289e14f39794e67"
+          bash scripts/package.sh ./dist HEAD
+          cd dist
+          echo '23d6df846b00bdf54496b7f4e61cde3006cd1b19e051d2d9263b8132cc47c788  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS
+      - name: Attach verified files to the release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.1.0-rc.1 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.1.0-rc.1 dist/puregamma-event-collector-0.1.0-rc.1.tar.gz dist/puregamma-event-collector-0.1.0-rc.1.zip dist/SHA256SUMS
