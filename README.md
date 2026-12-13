@@ -5,6 +5,10 @@
 
 > 架构、流程图与时序图见 [market/FLOW.md](market/FLOW.md)（Mermaid 源在 `market/diagrams/`，PNG 在 `market/diagrams-png/`）；行情简报设计见 [market/DESIGN.md](market/DESIGN.md)。
 
+## 0.1.0-rc.1 安装包
+
+Linux VM 可以使用 `puregamma-event-collector-0.1.0-rc.1.tar.gz` 或 `puregamma-event-collector-0.1.0-rc.1.zip`。两个包都提供 Docker Compose 的安装入口 `sh scripts/deploy.sh`。候选版本支持按需挂载邮件文件，并修正了自定义 SQLite 快照路径的投递验收。首次安装、校验和旧版迁移见[安装与升级指南](INSTALL.md)。
+
 ## 默认信息源（6 个可用 RSS + 1 个待授权群组）
 
 - `aggrnews`: `@AggrNewswire`，RSSHub；1 分钟
@@ -22,7 +26,7 @@
 1. 在本地用自己的 SSH 客户端登录目标 VM，首次连接时核对主机指纹。以下命令在 **VM 终端**运行。首次安装可以直接克隆公开仓库：
 
    ```sh
-   git clone https://github.com/PureGammaChris/puregamma-event-collector.git
+   git clone --branch release/v0.1.0-rc.1 https://github.com/PureGammaChris/puregamma-event-collector.git
    cd puregamma-event-collector
    ```
 
@@ -53,7 +57,7 @@
    docker compose logs -f collector
    ```
 
-收到 Telegram 测试消息，并确认 RSSHub 和采集器健康检查通过后，再检查真实新闻投递。首次部署若遇到缺少邮件 Secret 文件的挂载错误，见 [Issue #2](https://github.com/PureGammaChris/puregamma-event-collector/issues/2)。
+收到 Telegram 测试消息，并确认 RSSHub 和采集器健康检查通过后，再检查真实新闻投递。默认关闭邮件时，首次部署只需准备 Telegram 配置。
 
 ## 行为与安全说明
 
