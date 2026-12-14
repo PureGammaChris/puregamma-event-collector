@@ -34,6 +34,20 @@ class ForecastEvaluationTests(unittest.TestCase):
     def row(self):
         return dict(self.con.execute("SELECT * FROM forecasts").fetchone())
 
+    def test_outlook_requires_the_latest_closed_bar_and_ignores_future_rows(self):
+        for hours_back in range(202, 1, -1):
+            self.bar(self.target - hours_back * jobs.HOUR, 100 + hours_back / 100)
+        self.bar(self.target, 999)
+        self.collector.forecast(self.target + 60)
+        self.assertIsNone(self.collector.cache["outlooks"]["BTC"])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM forecasts").fetchone()[0], 1)
+        self.bar(self.target - jobs.HOUR, 101)
+        self.collector.forecast(self.target + 120)
+        self.assertEqual(self.collector.cache["outlooks"]["BTC"]["price"], 101)
+        latest = self.con.execute("SELECT created_at, price FROM forecasts ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(tuple(latest), (self.target, 101))
+        self.fetch.assert_not_called()
+
     def test_waits_for_target_bar_then_scores_once(self):
         self.bar(self.created, 101.0)
         # A later bar must not substitute for the missing target either.
@@ -61,7 +75,8 @@ class ForecastEvaluationTests(unittest.TestCase):
         result = self.row()
         self.assertEqual(result["evaluated_at"], self.target + jobs.DAY + 1)
         self.assertEqual((result["realized"], result["hit"], result["in_range"]), (None, None, None))
-        self.assertEqual(store.forecast_record(self.con, "BTC", 0)["directional"], 0)
+        record = store.forecast_record(self.con, "BTC", 0)
+        self.assertEqual(record, {"evaluated": 0, "directional": 0, "hits": 0, "in_range": 0})
         self.bar(self.target - jobs.HOUR, 99.0)
         self.collector.forecast(self.target + jobs.DAY + jobs.HOUR)
         self.assertEqual(self.row(), result)

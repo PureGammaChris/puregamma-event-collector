@@ -348,8 +348,13 @@ class Collector:
         hour = now - now % HOUR
         outlooks = {}
         for label, pid, symbol in self.forecast_targets():
-            closes = [r["close"] for r in store.candles(self.con, pid, 3600, since=now - 70 * DAY)]
-            o = forecast.outlook(closes, self.live_factors(symbol, now)) if len(closes) >= 200 else None
+            # A successful job run must not re-date an old closing price after
+            # a candles outage. Exclude any open bar (e.g. after a clock correction).
+            bars = [r for r in store.candles(self.con, pid, HOUR, since=hour - 70 * DAY)
+                    if r["start"] <= hour - HOUR]
+            o = None
+            if len(bars) >= 200 and bars[-1]["start"] == hour - HOUR:
+                o = forecast.outlook([r["close"] for r in bars], self.live_factors(symbol, now))
             outlooks[label] = o
             if o:
                 store.add_forecast(self.con, {"created_at": hour, "target": label, "horizon_h": forecast.HORIZON_H,
@@ -363,10 +368,9 @@ class Collector:
             target_hour = f["created_at"] + f["horizon_h"] * HOUR
             # Only the bar closing at the horizon represents this outcome.
             # Older bars must not permanently score a delayed data collection.
-            bars = [b for b in store.candles(self.con, pids.get(f["target"], ""), 3600, since=f["created_at"])
-                    if b["start"] == target_hour - HOUR]
-            if bars:
-                realized, hit, in_range = forecast.evaluate(f, bars[-1]["close"])
+            close = store.candle_close(self.con, pids.get(f["target"], ""), HOUR, target_hour - HOUR)
+            if close is not None:
+                realized, hit, in_range = forecast.evaluate(f, close)
                 store.finish_forecast(self.con, f["id"], now, realized, hit, in_range)
                 evaluated += 1
             elif now - target_hour > DAY:
@@ -384,4 +388,3 @@ class Collector:
 
     def prune(self, now):
         return f"{store.prune(self.con, now)} rows removed"
-

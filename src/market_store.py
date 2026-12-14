@@ -368,6 +368,13 @@ def candles(con, product_id, granularity, since=0):
                                          (product_id, granularity, int(since)))]
 
 
+def candle_close(con, product_id, granularity, start):
+    """Look up one completed interval by its primary key, without substituting nearby prices."""
+    row = con.execute("SELECT close FROM candles WHERE product_id=? AND granularity=? AND start=?",
+                      (product_id, granularity, int(start))).fetchone()
+    return row[0] if row else None
+
+
 def last_candle_start(con, product_id, granularity):
     row = con.execute("SELECT MAX(start) FROM candles WHERE product_id=? AND granularity=?",
                       (product_id, granularity)).fetchone()
@@ -430,7 +437,7 @@ def finish_forecast(con, forecast_id, now, realized, hit, in_range):
 
 def forecast_record(con, target, since):
     row = con.execute("""SELECT COUNT(*), SUM(hit IS NOT NULL), SUM(hit=1), SUM(in_range=1) FROM forecasts
-                         WHERE target=? AND evaluated_at IS NOT NULL AND created_at>=?""",
+                         WHERE target=? AND evaluated_at IS NOT NULL AND in_range IS NOT NULL AND created_at>=?""",
                       (target, int(since))).fetchone()
     return {"evaluated": row[0] or 0, "directional": row[1] or 0, "hits": row[2] or 0, "in_range": row[3] or 0}
 
