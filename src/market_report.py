@@ -116,8 +116,8 @@ class MarketService:
             if good and key == "forecast":
                 # A recent snapshot may contain an old forecast. Never renew
                 # its lifetime by copying it into another snapshot.
-                reused_at = ((good["metrics"].get(key) or {}).get("digest") or {}).get("at")
-                if not snapshots.forecast_fresh(reused_at, now):
+                reused_at = store.forecast_time(good)
+                if not store.forecast_fresh(reused_at, now):
                     good = None
             if good:
                 # Last known good data (<= 1h) beats a blank section; say so explicitly.
@@ -205,7 +205,7 @@ class MarketService:
         if not due:
             return
         snapshot = self.last_snapshot
-        if not snapshot or now - snapshot["taken_at"] > self.refresh:
+        if not snapshot or now - snapshot["taken_at"] > self.refresh or store.expired_forecast(snapshot, now):
             snapshot = self.build_snapshot(now)
         rendered, sent, failed = {}, 0, 0
         for index, (recipient, key, local_date, due_at) in enumerate(due):
@@ -386,4 +386,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

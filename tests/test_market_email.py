@@ -150,6 +150,16 @@ class RecipientTests(unittest.TestCase):
 
 
 class SchedulingTests(EmailFixture):
+    def test_email_rebuilds_a_recent_snapshot_with_an_expired_forecast(self):
+        self.snapshot(ZH_DUE - 3600)
+        recent = self.service.build_snapshot(ZH_DUE - 1)
+        self.assertEqual(recent["status"]["forecast"], "ok")
+        self.service.email_tick(ZH_DUE + 1)
+        latest = self.service.last_snapshot
+        self.assertEqual(latest["taken_at"], ZH_DUE + 1)
+        self.assertNotIn("forecast", latest["metrics"])
+        self.assertEqual(len(self.mails), 2)
+
     def test_each_recipient_once_per_local_day_in_own_language(self):
         self.service.tick(ZH_DUE + 60)
         self.assertEqual([to for to, *_ in self.mails], ["zh1@example.com", "zh2@example.com"])

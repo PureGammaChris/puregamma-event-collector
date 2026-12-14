@@ -33,6 +33,7 @@ VIEWS = {"market": SECTIONS,
          "flow": ("crypto_flow", "equity_overview", "sectors", "etf")}
 MESSAGE_LIMIT = 4000          # Telegram hard limit is 4096 characters
 STALE_AFTER = 3600            # commands warn when the snapshot is older than this
+FORECAST_MAX_AGE = 3600       # measured from the hourly calculation, not the snapshot
 HEARTBEAT_MAX_AGE = 600
 KEEP_SNAPSHOT_DAYS = 7
 OUTCOME_ZH = {"sent": "已发送", "failed": "已发失败通知", "partial": "部分发送", "expired": "超时未发送"}
@@ -214,6 +215,23 @@ def _snapshot(row):
         return None
     return {"id": row["id"], "taken_at": row["taken_at"], "sections": json.loads(row["sections"]),
             "metrics": json.loads(row["metrics"]), "status": json.loads(row["status"])}
+
+
+def forecast_fresh(at, now):
+    """Validate the generation timestamp before rendering or reusing an outlook."""
+    return (isinstance(at, (int, float)) and not isinstance(at, bool)
+            and 0 < at <= now and at >= now - FORECAST_MAX_AGE)
+
+
+def forecast_time(snapshot):
+    part = snapshot["metrics"].get("forecast")
+    digest = part.get("digest") if isinstance(part, dict) else None
+    return digest.get("at") if isinstance(digest, dict) else None
+
+
+def expired_forecast(snapshot, now):
+    status = snapshot["status"].get("forecast", "")
+    return (status == "ok" or str(status).startswith("reused")) and not forecast_fresh(forecast_time(snapshot), now)
 
 
 def latest_snapshot(con):
@@ -582,6 +600,8 @@ def view_messages(path, view, now):
         snapshot = None
     if not snapshot:
         return ["📊 行情服务还没有生成数据，请几分钟后再试。"]
+    if "forecast" in VIEWS[view] and expired_forecast(snapshot, now):
+        snapshot["sections"]["forecast"] = "研判暂不可用，生成时间无效或已超过 60 分钟。"
     return compose(snapshot_header(snapshot["taken_at"], now),
                    [snapshot["sections"].get(k) for k in VIEWS[view]])
 

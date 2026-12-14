@@ -51,6 +51,26 @@ class ForecastCacheAgeTests(unittest.TestCase):
         self.assertEqual(reused["metrics"]["forecast"]["reused_from"], self.at)
         self.assertIn("暂不可用", self.build(self.at + 3601)["sections"]["forecast"])
 
+    def test_commands_recheck_generation_even_when_the_snapshot_is_recent(self):
+        self.build(self.at + 3590)
+        path = self.tmp.name + "/test.sqlite"
+        for view in ("market", "predict"):
+            self.assertIn("future outlook", "\n".join(store.view_messages(path, view, self.at + 3600)))
+            stale = "\n".join(store.view_messages(path, view, self.at + 3601))
+            self.assertNotIn("future outlook", stale)
+            self.assertIn("研判暂不可用", stale)
+        self.assertIn("future outlook", store.latest_snapshot(self.con)["sections"]["forecast"])
+
+    def test_invalid_saved_digest_does_not_break_other_sections(self):
+        self.service.collector.cache["outlooks"] = {}
+        for digest in ("invalid", {"at": 10 ** 500}):
+            with self.subTest(digest=digest):
+                store.save_snapshot(self.con, self.at, {"forecast": "bad"},
+                                    {"forecast": {"digest": digest}}, {"forecast": "ok"})
+                snap = self.build(self.at + 1)
+                self.assertIn("暂不可用", snap["sections"]["forecast"])
+                self.assertIn("note", snap["sections"])
+
     def test_missing_future_and_invalid_timestamps_fail_closed(self):
         for stamp in (None, 0, -1, self.at + 1, float("nan"), float("inf"), "bad", True):
             with self.subTest(stamp=stamp):
