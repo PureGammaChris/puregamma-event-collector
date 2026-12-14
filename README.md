@@ -3,6 +3,10 @@
 一个轻量 Docker RSSHub → RSS/Atom → Python 标准库采集器 → SQLite WAL → Telegram Bot 的部署包。
 针对 4 vCPU / 8 GiB / 20 GiB 的 Instabox 进行上限规划；不带浏览器渲染、Redis、AI、交易执行接口。
 
+> **Linux 安装包** · [下载 0.1.0-rc.2](https://github.com/PureGammaChris/puregamma-event-collector/releases/tag/v0.1.0-rc.2) · [安装与升级指南](https://github.com/PureGammaChris/puregamma-event-collector/blob/v0.1.0-rc.2/INSTALL.md)
+>
+> 选择 TAR.GZ 或 ZIP，并下载同页的 `SHA256SUMS`。校验后按对应版本的安装指南操作。RC2 会在本机健康检查连续六次失败时返回非零退出码。已有邮件部署升级前请备份数据库和配置，并按指南保留邮件服务。
+
 > 架构、流程图与时序图见 [market/FLOW.md](market/FLOW.md)（Mermaid 源在 `market/diagrams/`，PNG 在 `market/diagrams-png/`）；行情简报设计见 [market/DESIGN.md](market/DESIGN.md)。
 
 ## 0.1.0-rc.2 安装包
