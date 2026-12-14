@@ -3,17 +3,18 @@
 一个轻量 Docker RSSHub → RSS/Atom → Python 标准库采集器 → SQLite WAL → Telegram Bot 的部署包。
 针对 4 vCPU / 8 GiB / 20 GiB 的 Instabox 进行上限规划；不带浏览器渲染、Redis、AI、交易执行接口。
 
-> **Linux 安装包** · [下载 0.1.0-rc.2](https://github.com/PureGammaChris/puregamma-event-collector/releases/tag/v0.1.0-rc.2) · [安装与升级指南](https://github.com/PureGammaChris/puregamma-event-collector/blob/v0.1.0-rc.2/INSTALL.md)
+> **Linux 安装包** · [下载 0.1.0-rc.3](https://github.com/PureGammaChris/puregamma-event-collector/releases/tag/v0.1.0-rc.3) · [安装与升级指南](INSTALL.md)
 >
-> 选择 TAR.GZ 或 ZIP，并下载同页的 `SHA256SUMS`。校验后按对应版本的安装指南操作。RC2 会在本机健康检查连续六次失败时返回非零退出码。已有邮件部署升级前请备份数据库和配置，并按指南保留邮件服务。
+> 选择 TAR.GZ 或 ZIP，下载同页的 `SHA256SUMS` 并校验。两个包都提供 Docker Compose 安装入口 `sh scripts/deploy.sh`。升级前请备份数据库和配置，保留已有邮件服务的 Compose 设置。
 
-> 架构、流程图与时序图见 [market/FLOW.md](market/FLOW.md)（Mermaid 源在 `market/diagrams/`，PNG 在 `market/diagrams-png/`）；行情简报设计见 [market/DESIGN.md](market/DESIGN.md)。
+## 0.1.0-rc.3 更新
 
-## 0.1.0-rc.2 安装包
+- 首次抓取为空的订阅源会等待首批有效条目再建立基线。支持 RSS 1.0 的命名空间，中文关键词紧邻其他汉字时也能识别。
+- 重试投递前检查新闻时效。SMTP 服务器已收下邮件时，断开连接失败不会触发重复投递。
+- [行情简报](market/README.md#研判时效和核对)按研判生成时间判断是否过期。核对结果只采用目标整点收盘价，缺失数据不计作预测失败。
+- 保留 RC2 的部署检查。如果采集器的 `/status` 连续 6 次探测失败，脚本会打印容器日志并返回非零退出码。可用 `sh scripts/check.sh` 复查。
 
-Linux VM 可以使用 `puregamma-event-collector-0.1.0-rc.2.tar.gz` 或 `puregamma-event-collector-0.1.0-rc.2.zip`。两个包都提供 Docker Compose 的安装入口 `sh scripts/deploy.sh`。如果本机采集器的 `/status` 连续 6 次探测失败，RC2 会打印最近的容器日志并返回非零退出码。稍后可运行 `sh scripts/check.sh` 复查。
-
-RC2 保留按需挂载邮件文件和自定义 SQLite 快照路径的投递验收。首次安装、校验和旧版迁移见[安装与升级指南](INSTALL.md)。
+[架构和时序图](market/FLOW.md) · [行情简报设计](market/DESIGN.md)
 
 ## 默认信息源（6 个可用 RSS + 1 个待授权群组）
 
@@ -32,7 +33,7 @@ RC2 保留按需挂载邮件文件和自定义 SQLite 快照路径的投递验�
 1. 在本地用自己的 SSH 客户端登录目标 VM，首次连接时核对主机指纹。以下命令在 **VM 终端**运行。首次安装可以直接克隆公开仓库：
 
    ```sh
-   git clone --branch release/v0.1.0-rc.2 https://github.com/PureGammaChris/puregamma-event-collector.git
+   git clone --branch release/v0.1.0-rc.3 https://github.com/PureGammaChris/puregamma-event-collector.git
    cd puregamma-event-collector
    ```
 
@@ -67,8 +68,9 @@ RC2 保留按需挂载邮件文件和自定义 SQLite 快照路径的投递验�
 
 ## 行为与安全说明
 
-- 第一次成功抓取每个订阅源时，只建立**基线**，防止旧消息刷屏。新事件从下一次成功抓取开始推送。
-- P0/P1 立即入 Telegram 出站队列；P2 下一整点最多 10 条/摘要消息；P3 入库不推送。
+- 每个订阅源首次返回非空条目时只建立**基线**。之后抓取到的新事件才会推送。
+- P0/P1 立即入 Telegram 出站队列。P2 下一整点汇总，每条摘要最多 5 条新闻。P3 只入库。
+- 默认 P0/P1 超过 24 小时、P2 超过 6 小时后不再投递，待发记录标为 `expired`。优先按发布时间计算，无发布时间则用最近一次发现时间。
 - 对 A（官方）、B（新闻）、C（群组）做信任分级。非官方 B 最高 P1，群组讨论最多 P2，整点摘要推送。不执行自动交易。
 - article 去重：source + GUID/URL；event 去重：严格标题清洗 + 6 小时内高相似度。**误合并代价高，策略偏保守**。
 - 官方 RSS 直接抓取；RSSHub 只在容器网络内监听，无公网 1200 端口。
@@ -80,6 +82,7 @@ RC2 保留按需挂载邮件文件和自定义 SQLite 快照路径的投递验�
 ## 配置与调优
 
 来源文件为 `config/sources.json`（标准 JSON），可直接增删源、修改 `interval_seconds`、`trust`、`default_priority`、`enabled`。
+在 `settings` 中，`max_notification_age_hours` 和 `max_p2_age_hours` 控制待发时限。可选的 `http_total_timeout_seconds` 默认为 `http_timeout_seconds` 的 3 倍，下载时每读完一块数据检查一次。
 修改后执行 `docker compose restart collector`。
 
 100–300 个 RSS 源是待实测的扩展目标，**并不保证在每个网站限流和 RSSHub 路由下可用**。实例 `rsshub` 768MB，`collector` 384MB，总配置 CPU 上限 1.75 vCPU；容器日志轮转。

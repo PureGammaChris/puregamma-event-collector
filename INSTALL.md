@@ -1,6 +1,6 @@
 # 安装和升级事件采集器
 
-`puregamma-event-collector-0.1.0-rc.2.tar.gz` 和同名 ZIP 包含相同版本的应用、Compose 配置、安装脚本和离线测试。目标平台为 Linux VM，需要 Docker Engine、Docker Compose v2、Python 3 和 curl。首次启动时 Docker 需要拉取镜像，LibreTranslate 需要下载模型，RSS 源和 Telegram Bot API 也需要网络。镜像、模型、用户凭据和运行数据均由部署环境提供。
+`puregamma-event-collector-0.1.0-rc.3.tar.gz` 和同名 ZIP 包含相同版本的应用、Compose 配置、安装脚本和离线测试。目标平台为 Linux VM，需要 Docker Engine、Docker Compose v2、Python 3 和 curl。首次启动时 Docker 需要拉取镜像，LibreTranslate 需要下载模型，RSS 源和 Telegram Bot API 也需要网络。镜像、模型、用户凭据和运行数据均由部署环境提供。
 
 ## 校验并解包
 
@@ -8,11 +8,17 @@
 
 ```sh
 sha256sum --check --ignore-missing SHA256SUMS
-tar -xzf puregamma-event-collector-0.1.0-rc.2.tar.gz
-cd puregamma-event-collector-0.1.0-rc.2
+tar -xzf puregamma-event-collector-0.1.0-rc.3.tar.gz
+cd puregamma-event-collector-0.1.0-rc.3
 ```
 
-若下载 ZIP，将解压命令换为 `unzip puregamma-event-collector-0.1.0-rc.2.zip`。
+若下载 ZIP，将解压命令换为 `unzip puregamma-event-collector-0.1.0-rc.3.zip`。
+
+在解压目录运行以下命令可离线复查安装包。测试使用模拟行情和投递服务，部分测试在本机回环地址启动临时 HTTP 服务。建议使用 Python 3.13 和 Docker Compose v2。
+
+```sh
+python3 -m unittest discover -s tests -v
+```
 
 ## 首次安装
 
@@ -36,6 +42,8 @@ sh scripts/check.sh
 如需检查实际投递，`python3 scripts/test_telegram.py` 会向配置的聊天发送一条测试消息。等采集到新事件后，`python3 scripts/check_real_news.py` 会从本机数据库读取真实新闻的投递记录。邮件和群组授权分别见 [邮件推送](market/README.md) 和 [群组授权](README.md#v3-更新watcherguruchat-有授权的群聊采集器)。
 
 ## 已有部署升级
+
+RC3 沿用 RC2 的 SQLite 表结构。升级后待发新闻到达投递时间时，超过时限的记录会标记为 `expired`。已有的研判评分保留，尚未评分的记录按[目标整点收盘价](market/README.md#研判时效和核对)核对。
 
 1. 另选空目录解包。备份当前部署的 SQLite 数据库和持久卷。正在写入的 SQLite 数据库使用在线备份或停服后制作一致快照。私下保存 `.env`、`secrets/`、`data/` 和现有来源、Compose 定制。
 2. 比较并更新原安装目录中的应用和 Compose 文件，保留原项目目录、Compose 项目名和数据挂载。逐项合入 `config/sources.json` 的变更。
