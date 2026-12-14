@@ -174,6 +174,19 @@ class OutboxTests(CollectorDb):
     def status(self, event_id):
         return self.scalar("SELECT status FROM outbox WHERE event_id=?", event_id)
 
+    def test_idle_outbox_releases_sqlite_write_transaction(self):
+        self.assertEqual(collector.process_outbox(self.con, "unused", "1", NOW), 0)
+        self.assertFalse(self.con.in_transaction)
+
+    def test_recent_rediscovery_does_not_extend_publication_deadline(self):
+        self.queue("old", "P2", NOW - 120)
+        self.con.execute("UPDATE events SET published=?", (NOW - 6 * 3600 - 1,))
+        self.con.commit()
+        with patch.object(collector, "telegram_send") as send:
+            self.assertEqual(collector.process_outbox(self.con, "unused", "1", NOW), 0)
+        send.assert_not_called()
+        self.assertEqual(self.status("old"), "expired")
+
     def test_stale_pending_notifications_expire_instead_of_sending(self):
         self.queue("fresh_p1", "P1", NOW - 23 * 3600)
         self.queue("stale_p1", "P1", NOW - 25 * 3600)

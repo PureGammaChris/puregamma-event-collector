@@ -472,11 +472,14 @@ def expire_stale_outbox(con, now, max_age_h=24, p2_age_h=6):
     """
     cur = con.execute("""UPDATE outbox SET status='expired', last_error='stale: not delivered in time'
                          WHERE status='pending' AND due_at<=? AND
-                         (SELECT last_seen FROM events e WHERE e.id=outbox.event_id)
+                         (SELECT MIN(last_seen, COALESCE(NULLIF(published, 0), last_seen))
+                            FROM events e WHERE e.id=outbox.event_id)
                              < ? - CASE WHEN priority='P2' THEN ? ELSE ? END""",
                       (now, now, int(p2_age_h) * 3600, int(max_age_h) * 3600))
+    # Even a no-op UPDATE starts a write transaction. Release it before
+    # any network operation and before returning from an idle poll.
+    con.commit()
     if cur.rowcount:
-        con.commit()
         LOG.warning("outbox expired stale notifications count=%d", cur.rowcount)
     return cur.rowcount
 
