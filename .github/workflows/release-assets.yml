@@ -1,0 +1,42 @@
+name: Verify and attach v0.1.0-rc.3 packages
+on:
+  push:
+    branches: ['dist/collector-v0.1.0-rc.3']
+permissions:
+  contents: write
+jobs:
+  attach:
+    if: github.repository == 'PureGammaChris/puregamma-event-collector'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify source revision and package checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "3fbc2710a046bf7e713f79f812dc7371e3760d24"
+          cd .release
+          echo '1e598427676e1966b4c4ed291fa87ed390cf84566571cd06bff1e3238ce2843f  SHA256SUMS' | sha256sum -c -
+          sha256sum -c SHA256SUMS
+      - name: Attach verified files to the matching draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: PureGammaChris/puregamma-event-collector
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd .release
+          release="repos/$GH_REPO/releases/480997294"
+          gh api "$release" | jq -e '
+            .tag_name == "v0.1.0-rc.3" and .prerelease and .draft and
+            .target_commitish == "3fbc2710a046bf7e713f79f812dc7371e3760d24" and (.assets | length) == 0'
+          gh release upload v0.1.0-rc.3 puregamma-event-collector-0.1.0-rc.3.tar.gz puregamma-event-collector-0.1.0-rc.3.zip SHA256SUMS
+          gh api "$release" | jq -er '
+            .assets[] | select(.state == "uploaded") |
+            [(.digest | sub("^sha256:"; "")), .name] | join("  ")' | sort > "$RUNNER_TEMP/remote.sha256"
+          sha256sum puregamma-event-collector-0.1.0-rc.3.tar.gz puregamma-event-collector-0.1.0-rc.3.zip SHA256SUMS | sort > "$RUNNER_TEMP/local.sha256"
+          diff -u "$RUNNER_TEMP/local.sha256" "$RUNNER_TEMP/remote.sha256"
