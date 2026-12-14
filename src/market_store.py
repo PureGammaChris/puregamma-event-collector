@@ -33,6 +33,7 @@ VIEWS = {"market": SECTIONS,
          "flow": ("crypto_flow", "equity_overview", "sectors", "etf")}
 MESSAGE_LIMIT = 4000          # Telegram hard limit is 4096 characters
 STALE_AFTER = 3600            # commands warn when the snapshot is older than this
+FORECAST_MAX_AGE = 3600       # measured from the hourly calculation, not the snapshot
 HEARTBEAT_MAX_AGE = 600
 KEEP_SNAPSHOT_DAYS = 7
 OUTCOME_ZH = {"sent": "已发送", "failed": "已发失败通知", "partial": "部分发送", "expired": "超时未发送"}
@@ -216,6 +217,23 @@ def _snapshot(row):
             "metrics": json.loads(row["metrics"]), "status": json.loads(row["status"])}
 
 
+def forecast_fresh(at, now):
+    """Validate the generation timestamp before rendering or reusing an outlook."""
+    return (isinstance(at, (int, float)) and not isinstance(at, bool)
+            and 0 < at <= now and at >= now - FORECAST_MAX_AGE)
+
+
+def forecast_time(snapshot):
+    part = snapshot["metrics"].get("forecast")
+    digest = part.get("digest") if isinstance(part, dict) else None
+    return digest.get("at") if isinstance(digest, dict) else None
+
+
+def expired_forecast(snapshot, now):
+    status = snapshot["status"].get("forecast", "")
+    return (status == "ok" or str(status).startswith("reused")) and not forecast_fresh(forecast_time(snapshot), now)
+
+
 def latest_snapshot(con):
     return _snapshot(con.execute("SELECT * FROM snapshots ORDER BY id DESC LIMIT 1").fetchone())
 
@@ -368,6 +386,13 @@ def candles(con, product_id, granularity, since=0):
                                          (product_id, granularity, int(since)))]
 
 
+def candle_close(con, product_id, granularity, start):
+    """Look up one completed interval by its primary key, without substituting nearby prices."""
+    row = con.execute("SELECT close FROM candles WHERE product_id=? AND granularity=? AND start=?",
+                      (product_id, granularity, int(start))).fetchone()
+    return row[0] if row else None
+
+
 def last_candle_start(con, product_id, granularity):
     row = con.execute("SELECT MAX(start) FROM candles WHERE product_id=? AND granularity=?",
                       (product_id, granularity)).fetchone()
@@ -430,7 +455,7 @@ def finish_forecast(con, forecast_id, now, realized, hit, in_range):
 
 def forecast_record(con, target, since):
     row = con.execute("""SELECT COUNT(*), SUM(hit IS NOT NULL), SUM(hit=1), SUM(in_range=1) FROM forecasts
-                         WHERE target=? AND evaluated_at IS NOT NULL AND created_at>=?""",
+                         WHERE target=? AND evaluated_at IS NOT NULL AND in_range IS NOT NULL AND created_at>=?""",
                       (target, int(since))).fetchone()
     return {"evaluated": row[0] or 0, "directional": row[1] or 0, "hits": row[2] or 0, "in_range": row[3] or 0}
 
@@ -448,6 +473,11 @@ def add_alert(con, alert, now):
 
 def mark_pushed(con, keys, silent):
     con.executemany("UPDATE alerts SET pushed=1, silent=? WHERE key=?", [(1 if silent else 0, k) for k in keys])
+    con.commit()
+
+
+def forget_unpushed_alerts(con, keys):
+    con.executemany("DELETE FROM alerts WHERE key=? AND pushed=0", [(k,) for k in keys])
     con.commit()
 
 
@@ -570,6 +600,8 @@ def view_messages(path, view, now):
         snapshot = None
     if not snapshot:
         return ["📊 行情服务还没有生成数据，请几分钟后再试。"]
+    if "forecast" in VIEWS[view] and expired_forecast(snapshot, now):
+        snapshot["sections"]["forecast"] = "研判暂不可用，生成时间无效或已超过 60 分钟。"
     return compose(snapshot_header(snapshot["taken_at"], now),
                    [snapshot["sections"].get(k) for k in VIEWS[view]])
 

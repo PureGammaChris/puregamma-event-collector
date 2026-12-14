@@ -29,6 +29,12 @@
 | `/q 代码` | 单标的卡片，如 `/q NVDA`、`/q SPY`、`/q BTC`；同名代码会同时给出加密和股票 |
 | `/news` `/logs` `/help` | 原有命令；`/logs` 加了行情服务、数据源健康和自检结果 |
 
+## 研判时效和核对
+
+- 每小时计算时需要最近一个完整小时的收盘价。某个标的缺少这根 K 线时，本轮不为它生成新研判。
+- 研判从生成时起超过 60 分钟即失效。刷新或复用快照不会延长有效期。`/predict`、`/market` 和每日邮件都会复查时间。生成时间缺失、无效、在未来或超过时限时，其他可用板块仍会展示。
+- 例如北京时间 12:15 生成的研判以当天 12:00 为起点。次日 12:00 到期后，只用次日 11:00 至 12:00 这根小时 K 线的收盘价核对。缺少该数据时等待补齐，超过 24 小时仍缺失就记为未知，方向命中率和区间覆盖率都不计入该样本。
+
 ## 组成
 
 | 文件 | 作用 |
@@ -79,7 +85,7 @@ python3 -m unittest discover -s tests                              # 全部测�
 
 开启步骤：
 
-1. **放入客户名单。** 把名单写入 `secrets/email_recipients.json`（权限 0600），格式如下：
+1. **准备邮件配置。** 默认部署只需要 Telegram 配置。开启邮件时，将 SMTP 密码放在 `secrets/smtp_password`，把名单写入 `secrets/email_recipients.json`。两个文件的权限均设为 0600。名单格式如下：
 
    ```json
    [{"email": "a@example.com", "locale": "zh", "timezone": "Asia/Shanghai", "local_time": "08:30"},
@@ -88,14 +94,21 @@ python3 -m unittest discover -s tests                              # 全部测�
 
    `timezone` 和 `local_time` 可以不填：中文用户默认 Asia/Shanghai，英文用户默认 UTC，时间默认 08:30。不想再发的人，删掉那一行，或者写 `"enabled": false`。
 
-2. **先发测试邮件。** 确认邮件正常后再继续：
+2. **挂载配置并发测试邮件。** 在项目根目录的 `.env` 中设置以下两行。已有自定义 `COMPOSE_FILE` 的部署保留原文件列表，在末尾追加 `:compose.email.yaml`。从旧版升级且已启用邮件的部署，在重建容器前完成此设置，沿用现有密码和名单，并将 `EMAIL_ENABLED` 设为 `true`。
+
+   ```dotenv
+   COMPOSE_FILE=compose.yaml:compose.override.yaml:compose.email.yaml
+   EMAIL_ENABLED=false
+   ```
+
+   确认测试邮件正常后再开启定时推送：
 
    ```sh
    docker compose run --rm --no-deps market-report python /app/market_report.py --email-test 你的邮箱 --locale zh
    docker compose run --rm --no-deps market-report python /app/market_report.py --email-test 你的邮箱 --locale en
    ```
 
-3. **正式开启。** 把 `compose.override.yaml` 里的 `EMAIL_ENABLED` 改成 `'true'`，然后执行：
+3. **正式开启。** 在 `.env` 将 `EMAIL_ENABLED` 设为 `true`，然后执行：
 
    ```sh
    docker compose up -d --no-deps --force-recreate market-report

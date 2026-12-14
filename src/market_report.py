@@ -112,12 +112,19 @@ class MarketService:
             if status.get(key) == "ok":
                 continue
             good = store.last_good(self.con, key, now - REUSE_MAX_AGE)
+            reused_at = good["taken_at"] if good else None
+            if good and key == "forecast":
+                # A recent snapshot may contain an old forecast. Never renew
+                # its lifetime by copying it into another snapshot.
+                reused_at = store.forecast_time(good)
+                if not store.forecast_fresh(reused_at, now):
+                    good = None
             if good:
                 # Last known good data (<= 1h) beats a blank section; say so explicitly.
                 for name in names:
                     if good["sections"].get(name):
-                        sections[name] = render.reused(good["sections"][name], good["taken_at"], status[key])
-                metrics[key] = dict(good["metrics"].get(key) or {}, reused_from=good["taken_at"])
+                        sections[name] = render.reused(good["sections"][name], reused_at, status[key])
+                metrics[key] = dict(good["metrics"].get(key) or {}, reused_from=reused_at)
                 status[key] = "reused: " + status[key]
             else:
                 for name in names:
@@ -138,7 +145,12 @@ class MarketService:
         try:
             push = alerts.plan(self.con, anomalies, now, self.alerts_enabled, self.alerts_per_day, self.quiet)
             if push:
-                self.send(push["text"], silent=push["silent"])
+                try:
+                    self.send(push["text"], silent=push["silent"])
+                except Exception:
+                    # plan() only pushes newly recorded keys; forget them so the next refresh retries.
+                    store.forget_unpushed_alerts(self.con, push["keys"])
+                    raise
                 store.mark_pushed(self.con, push["keys"], push["silent"])
                 LOG.info("alert pushed (%d anomalies, silent=%s)", len(push["keys"]), push["silent"])
         except Exception as ex:   # an alert problem must never break snapshots or briefs
@@ -193,7 +205,7 @@ class MarketService:
         if not due:
             return
         snapshot = self.last_snapshot
-        if not snapshot or now - snapshot["taken_at"] > self.refresh:
+        if not snapshot or now - snapshot["taken_at"] > self.refresh or store.expired_forecast(snapshot, now):
             snapshot = self.build_snapshot(now)
         rendered, sent, failed = {}, 0, 0
         for index, (recipient, key, local_date, due_at) in enumerate(due):
@@ -223,7 +235,10 @@ class MarketService:
         self.collector.run_due(now)
         store.meta_set(self.con, "heartbeat", int(now))
         self.telegram_tick(now)
-        self.email_tick(now)
+        try:
+            self.email_tick(now)
+        except Exception:   # an e-mail problem must never stop briefs, alerts or the process
+            LOG.exception("e-mail tick failed")
         if now - self.last_refresh >= self.refresh:
             try:
                 self.build_snapshot(now)
@@ -276,7 +291,8 @@ def email_sender_from_env():
         with open(path, encoding="utf-8") as f:
             password = f.read().strip()
     if not host or (user and not password):
-        LOG.warning("e-mail disabled: SMTP_HOST and the SMTP password file are required")
+        LOG.warning("e-mail disabled: check SMTP_HOST and the SMTP password file; "
+                    "for Docker Compose, include compose.email.yaml in COMPOSE_FILE (see market/README.md)")
         return None
     sender = os.environ.get("EMAIL_FROM", "").strip() or f"PureGamma AI <{user}>"
     return email_channel.smtp_sender(host, int(os.environ.get("SMTP_PORT", "587")), user, password, sender,

@@ -3,11 +3,18 @@
 一个轻量 Docker RSSHub → RSS/Atom → Python 标准库采集器 → SQLite WAL → Telegram Bot 的部署包。
 针对 4 vCPU / 8 GiB / 20 GiB 的 Instabox 进行上限规划；不带浏览器渲染、Redis、AI、交易执行接口。
 
-> **Linux 安装包** · [下载 0.1.0-rc.3](https://github.com/PureGammaChris/puregamma-event-collector/releases/tag/v0.1.0-rc.3) · [安装与升级指南](https://github.com/PureGammaChris/puregamma-event-collector/blob/v0.1.0-rc.3/INSTALL.md)
+> **Linux 安装包** · [下载 0.1.0-rc.3](https://github.com/PureGammaChris/puregamma-event-collector/releases/tag/v0.1.0-rc.3) · [安装与升级指南](INSTALL.md)
 >
 > 选择 TAR.GZ 或 ZIP，下载同页的 `SHA256SUMS` 并校验。两个包都提供 Docker Compose 安装入口 `sh scripts/deploy.sh`。升级前请备份数据库和配置，保留已有邮件服务的 Compose 设置。
 
-> 架构、流程图与时序图见 [market/FLOW.md](market/FLOW.md)（Mermaid 源在 `market/diagrams/`，PNG 在 `market/diagrams-png/`）；行情简报设计见 [market/DESIGN.md](market/DESIGN.md)。
+## 0.1.0-rc.3 更新
+
+- 首次抓取为空的订阅源会等待首批有效条目再建立基线。支持 RSS 1.0 的命名空间，中文关键词紧邻其他汉字时也能识别。
+- 重试投递前检查新闻时效。SMTP 服务器已收下邮件时，断开连接失败不会触发重复投递。
+- [行情简报](market/README.md#研判时效和核对)按研判生成时间判断是否过期。核对结果只采用目标整点收盘价，缺失数据不计作预测失败。
+- 保留 RC2 的部署检查。如果采集器的 `/status` 连续 6 次探测失败，脚本会打印容器日志并返回非零退出码。可用 `sh scripts/check.sh` 复查。
+
+[架构和时序图](market/FLOW.md) · [行情简报设计](market/DESIGN.md)
 
 ## 默认信息源（6 个可用 RSS + 1 个待授权群组）
 
@@ -23,15 +30,14 @@
 
 ## 部署到确认身份的 Instabox SSH 服务器
 
-1. 解压到 `/opt/puregamma-event-collector`，例如：
+1. 在本地用自己的 SSH 客户端登录目标 VM，首次连接时核对主机指纹。以下命令在 **VM 终端**运行。首次安装可以直接克隆公开仓库：
 
-   ```bash
-   sudo mkdir -p /opt/puregamma-event-collector
-   sudo tar -xzf puregamma-event-collector.tar.gz -C /opt/puregamma-event-collector
-   cd /opt/puregamma-event-collector
+   ```sh
+   git clone --branch release/v0.1.0-rc.3 https://github.com/PureGammaChris/puregamma-event-collector.git
+   cd puregamma-event-collector
    ```
 
-   或使用 zip 包（`unzip puregamma-event-collector.zip`）。
+   使用 GitHub 源码 ZIP/TAR 时，将其传到 VM 后解压，进入包含 `compose.yaml` 和 `scripts/` 的目录。旧部署请先备份并保留当前部署目录中的配置、数据库和凭据。
 
 2. 先检查磁盘和已有容器：
 
@@ -41,9 +47,9 @@
    free -h
    ```
 
-3. 请先在 BotFather `/revoke` **轮换曾粘贴进聊天的旧 Bot Token**；新的 Token 仅在服务器交互式输入，不写入仓库或压缩包。检查 `.env` 中 `TELEGRAM_CHAT_ID=<你的 chat_id>`。
+3. 请先在 BotFather `/revoke` **轮换曾粘贴进聊天的旧 Bot Token**；新的 Token 仅在服务器交互式输入，不写入仓库或压缩包。若项目根目录还没有 `.env`，用 `install -m 600 .env.example .env` 创建，再将 `TELEGRAM_CHAT_ID` 改为你的 chat ID。
 
-4. 安装/检查 Docker Engine + Compose 插件，运行：
+4. 安装/检查 Docker Engine + Compose 插件，运行以下命令。邮件默认关闭。已启用邮件的旧版部署须先按[邮件推送配置](market/README.md#邮件推送每日一封取代原来-puregamma-ai-的企业邮箱推送)在 `.env` 中选择邮件 Compose 文件，再重建容器。
 
    ```bash
    sh scripts/deploy.sh
@@ -58,10 +64,13 @@
    docker compose logs -f collector
    ```
 
+收到 Telegram 测试消息，并确认 RSSHub 和采集器健康检查通过后，再检查真实新闻投递。默认关闭邮件时，首次部署只需准备 Telegram 配置。
+
 ## 行为与安全说明
 
-- 第一次成功抓取每个订阅源时，只建立**基线**，防止旧消息刷屏。新事件从下一次成功抓取开始推送。
-- P0/P1 立即入 Telegram 出站队列；P2 下一整点最多 10 条/摘要消息；P3 入库不推送。
+- 每个订阅源首次返回非空条目时只建立**基线**。之后抓取到的新事件才会推送。
+- P0/P1 立即入 Telegram 出站队列。P2 下一整点汇总，每条摘要最多 5 条新闻。P3 只入库。
+- 默认 P0/P1 超过 24 小时、P2 超过 6 小时后不再投递，待发记录标为 `expired`。优先按发布时间计算，无发布时间则用最近一次发现时间。
 - 对 A（官方）、B（新闻）、C（群组）做信任分级。非官方 B 最高 P1，群组讨论最多 P2，整点摘要推送。不执行自动交易。
 - article 去重：source + GUID/URL；event 去重：严格标题清洗 + 6 小时内高相似度。**误合并代价高，策略偏保守**。
 - 官方 RSS 直接抓取；RSSHub 只在容器网络内监听，无公网 1200 端口。
@@ -73,6 +82,7 @@
 ## 配置与调优
 
 来源文件为 `config/sources.json`（标准 JSON），可直接增删源、修改 `interval_seconds`、`trust`、`default_priority`、`enabled`。
+在 `settings` 中，`max_notification_age_hours` 和 `max_p2_age_hours` 控制待发时限。可选的 `http_total_timeout_seconds` 默认为 `http_timeout_seconds` 的 3 倍，下载时每读完一块数据检查一次。
 修改后执行 `docker compose restart collector`。
 
 100–300 个 RSS 源是待实测的扩展目标，**并不保证在每个网站限流和 RSSHub 路由下可用**。实例 `rsshub` 768MB，`collector` 384MB，总配置 CPU 上限 1.75 vCPU；容器日志轮转。
@@ -92,24 +102,7 @@ SOURCES_PATH=config/sources.json python3 src/main.py --check-config
 - Chat 讨论群没有 Telegram 用户会话授权时，公开 RSS 抓取不代表完整接入。
 - 按标题精确/高阈值去重，跨语言报道不一定归并，不使用任何 AI 含糊判定。
 
-## 从本地电脑一键部署到 InstaBox（SSH Token）
-
-将本 ZIP/TAR 包解压到本地 macOS/Linux 电脑（需要 `ssh` 和 `tar`），在项目目录执行：
-
-```bash
-sh scripts/install_over_ssh.sh
-```
-
-根据提示粘贴 `用户名@ssh.instabox.sh`（不会回显输入），不必把这个 SSH Token 放进 Shell 历史记录或配置文件。首次连接应核对 InstaBox 网关的 SSH 主机指纹。脚本会：
-
-1. 无修改检查指定服务器的 Docker Compose 与磁盘空间；
-2. 将最小服务文件复制到远端持久化 `$HOME/puregamma-event-collector`；
-3. 用交互式 TTY 让你输入**在 BotFather 轮换后的新 Telegram Bot Token**；
-4. 启动 Docker Compose，发送 Telegram 测试消息，输出容器与来源状态。
-
-只有成功收到测试 Telegram 消息、RSSHub 和采集器健康检查通过，才能称为部署成功。对 `WatcherGuruChat` 的公开预览抓取仍需单独确认状态，它不具备私有群成员权限。
-
-### 非常重要：关闭 InstaBox 自动暂停
+## InstaBox 持续运行
 
 InstaBox 默认长时间空闲（约 30 分钟）会自动暂停机器；Docker 内的定时抓取也将停止。使用本地已登录的 InstaBox CLI 执行：
 
@@ -125,20 +118,14 @@ instabox auto-suspend instabox-pg-test 0
 
 旧 RSSHub `/telegram/channel/WatcherGuruChat` 因无公开消息预览返回 503。现已禁用该无效路由，改为 MTProto 只读侧车 `group-reader`，**没有 Telegram 用户会话授权时，群采集不算修复完成**。已有 `@AggrNewswire`、`@WatcherGuru` 和 Fed/SEC RSS 不受影响。
 
-首次部署新代码：Mac 本地解压 V3 ZIP 后进入目录运行：
-
-```sh
-sh scripts/upgrade_over_ssh.sh
-```
-
-此命令仅覆盖程序、Compose 与源配置；不会覆盖已有数据库、`.env`、Bot Token 文件。尝试备份 SQLite 与来源配置到服务器 `backups/`。
+当前源码已经包含 `group/Dockerfile` 和 Compose 的 `mtproto` profile。新安装完成上方 VM 部署后即可授权。已有旧版部署请先用 SQLite 在线备份保护 `data/events.db`，并保留现用的 `.env`、`secrets/`、`data/`、Docker 卷、来源配置和本地 Compose 定制。在单独目录解压或检出新源码，比对 Compose、来源配置和项目代码后，再将选定更新应用到原部署目录。VM 内的授权脚本处理 Telegram 登录，旧版文件和数据库的迁移由部署者完成。
 
 授权讨论群读取：**你必须先在 Telegram 用自己的帐号加入 `@WatcherGuruChat`**。再在 <https://my.telegram.org> 获得 Telegram `API_ID` 和 `API_HASH`。这两个值不是 Telegram Bot Token，不要发给聊天，也不要上传到 GitHub。
 
-在 Mac 终端运行下面指令，会在 InstaBox 虚拟机上交互式输入 API_ID/API_HASH、手机号、Telegram 验证码，以及可能的两步验证密码，授权资料只保留于服务器：
+在 VM 的交互式终端进入原部署目录，运行授权脚本。按提示输入 API_ID/API_HASH、手机号、Telegram 验证码和可能的两步验证密码，授权资料保存在服务器上。
 
 ```sh
-sh scripts/enable_group_over_ssh.sh
+sh scripts/enable_group.sh
 ```
 
 用户会话保存为 `data/group/watcherguru.session`。**这相当于授权凭据**：目录需保持私有，不加入版本管理，不对外开放端口，也不要发送给其他人。
@@ -157,8 +144,10 @@ instabox auto-suspend instabox-pg-test 0
 
 ### 验收首条真实新闻
 
+在 VM 的部署目录运行以下只读检查。默认数据库为 `data/events.db`，自定义路径可通过 `DB_PATH` 指定。
+
 ```sh
-sh scripts/check_real_news_over_ssh.sh
+python3 scripts/check_real_news.py
 ```
 
 只将 SQLite 中 `outbox.status=sent` 且带 Telegram `message_id` 的**真实 RSS 事件**判为成功。安装时的 Bot 测试消息不会纳入此项。首次抓取只做基线，P2 事件等下一个 UTC 整点汇总；若还没有新消息，结果应明确为未验证，而非伪称成功。

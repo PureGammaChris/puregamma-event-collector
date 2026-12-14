@@ -159,15 +159,19 @@ class SnapshotBuilder:
         outlooks = self.collector.cache.get("outlooks")
         if not outlooks or not any(outlooks.values()):
             raise sources.SourceError("研判尚未生成（等待 K 线回填）")
+        data_at = self.collector.cache.get("outlooks_at")
+        if not store.forecast_fresh(data_at, ctx["now"]):
+            raise sources.SourceError("研判生成时间无效或已超过 60 分钟未更新")
         labels = [label for label, _, _ in self.collector.forecast_targets()]
         records = {label: store.forecast_record(self.con, label, ctx["now"] - 30 * 86400) for label in labels}
         backtests = {label: store.meta_json(self.con, "backtest:" + label, {}) for label in labels}
         ctx["sections"]["forecast"] = render.forecast([(label, outlooks.get(label)) for label in labels],
                                                       records, backtests)
+        ctx["sections"]["forecast"] += "\n<i>研判生成：%s（北京时间），24 小时区间从该小时整点起算</i>" % render.bj(data_at, "%m-%d %H:%M")
         ctx["metrics"]["forecast"] = {label: {k: o[k] for k in ("score", "direction", "low", "high")}
                                       for label, o in outlooks.items() if o}
         ctx["metrics"]["forecast"]["digest"] = digest.forecast(labels, outlooks, records, backtests,
-                                                               self.collector.cache.get("outlooks_at") or ctx["now"])
+                                                               data_at)
 
     def _cards(self, ctx):
         for row in ctx.get("equity_rows", []):
